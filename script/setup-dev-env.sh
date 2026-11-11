@@ -1,16 +1,19 @@
-#!/bin/bash
+#!/usr/bin/env bash
 
-# A script to set up a Rust development environment for creating
-# cross-platform GStreamer/GTK4 apps on Debian-based Linux (for WSL2).
+# Native Linux development on Debian/Ubuntu, including WSL2.
 
 # --- Stop on any error ---
-set -e
+set -euo pipefail
 
-echo "--- [1/5] Updating system packages ---"
-sudo apt update
-sudo apt upgrade -y
+if [[ "$(uname -s)" != Linux ]] || ! command -v apt-get >/dev/null 2>&1; then
+    echo 'This helper requires Debian/Ubuntu Linux. On Windows, use script/setup-dev-env.ps1.' >&2
+    exit 1
+fi
 
-echo "--- [2/5] Installing essential build tools and system libraries ---"
+echo "--- [1/3] Updating package lists ---"
+sudo apt-get update
+
+echo "--- [2/3] Installing essential build tools and system libraries ---"
 # build-essential: Compilers (gcc), make, etc.
 # pkg-config: Helps Rust's build scripts find C libraries. CRITICAL.
 # libgtk-4-dev: Development files for GTK4.
@@ -19,12 +22,16 @@ echo "--- [2/5] Installing essential build tools and system libraries ---"
 # gstreamer1.0-plugins-*: The actual plugin packages needed at runtime.
 # gstreamer1.0-libav: FFmpeg integration for wide codec support.
 # libssl-dev, libclang-dev: Common dependencies for many Rust crates.
-sudo apt install -y \
+sudo apt-get install -y \
     build-essential \
+    curl \
+    ca-certificates \
     pkg-config \
     libgtk-4-dev \
     libgstreamer1.0-dev \
     libgstreamer-plugins-base1.0-dev \
+    gstreamer1.0-tools \
+    gstreamer1.0-plugins-base \
     gstreamer1.0-plugins-good \
     gstreamer1.0-plugins-bad \
     gstreamer1.0-plugins-ugly \
@@ -32,7 +39,10 @@ sudo apt install -y \
     libssl-dev \
     libclang-dev
 
-echo "--- [3/5] Installing Rust via rustup ---"
+echo "--- [3/3] Installing Rust via rustup ---"
+if [[ -f "$HOME/.cargo/env" ]]; then
+    source "$HOME/.cargo/env"
+fi
 # This checks if rustup is already installed to avoid re-running.
 if ! command -v rustup &> /dev/null
 then
@@ -41,28 +51,14 @@ then
     source "$HOME/.cargo/env"
 else
     echo "Rust is already installed. Updating..."
-    rustup update
+    rustup update stable
 fi
 
-echo "--- [4/5] Installing Windows cross-compilation toolchain ---"
-# mingw-w64: The GNU toolchain that can create Windows executables.
-sudo apt install -y mingw-w64
-
-echo "--- [5/5] Configuring Rust for Windows cross-compilation ---"
-# Add the Windows target to the Rust toolchain
-rustup target add x86_64-pc-windows-gnu
-
-# Create/update the cargo config file to specify the windows linker
-mkdir -p "$HOME/.cargo"
-cat > "$HOME/.cargo/config.toml" <<'EOF'
-# This file is for configuring cargo.
-# Add more configurations as needed.
-
-# Set the linker for the Windows GNU target.
-[target.x86_64-pc-windows-gnu]
-linker = "x86_64-w64-mingw32-gcc"
-ar = "x86_64-w64-mingw32-ar"
-EOF
+echo '--- Checking native dependencies ---'
+pkg-config --modversion gtk4 gstreamer-1.0 gstreamer-base-1.0
+for plugin in uridecodebin x264enc avenc_aac flvmux rtmpsink; do
+    gst-inspect-1.0 "$plugin" >/dev/null
+done
 
 echo ""
 echo "--- ✅ All Done! ---"
